@@ -26,6 +26,7 @@ This library has the following features in its ecosystem:
 * HTTP3 client support (theoretical) found [here](https://github.com/BRUHItsABunny/gOkHttp-http3)
 * Easy to use downloader implementations (multi-threaded, HLS stream downloader) found [here](https://github.com/BRUHItsABunny/gOkHttp-download)
 * JA3 fingerprint spoofing found [here](https://github.com/BRUHItsABunny/gOkHttp-ja3spoof)
+* Traffic capture as a Wireshark ready pcapng, TLS keys included
 
 #### Why are some features split into another repository?
 In order to keep the main library lightweight I needed these dependencies to be optional, if you need them you can import them as-needed.
@@ -47,6 +48,49 @@ go get -u github.com/BRUHItsABunny/gOkHttp
 
 There is a file filled with examples [here](https://github.com/BRUHItsABunny/gOkHttp/blob/master/lib_test.go), and you can find the Go docs [here](https://pkg.go.dev/github.com/BRUHItsABunny/gOkHttp)
 
+
+### Capturing traffic as pcapng
+
+`PCAPNGOption` takes over the dialing of the transport and mirrors every byte that crosses the
+socket into a pcapng stream, TLS key material included as Decryption Secrets Blocks. That means a
+single file you can open in Wireshark and read decrypted, no `SSLKEYLOGFILE` to pass around.
+
+```go
+capture, err := os.Create("capture.pcapng")
+// handle err
+
+opt, err := gokhttp_client.NewPCAPNGOption(capture)
+// handle err
+defer opt.Close()
+
+client, err := gokhttp_client.NewHTTPClient(opt)
+// handle err
+
+resp, err := client.Get("https://example.com/")
+```
+
+Use `NewPCAPNGOptionToFile("capture.pcapng")` if you just want a file, it closes the file for you.
+The capture is written as a stream and never seeks, so any `io.Writer` works: a pipe, a socket, an
+S3 upload, a `gzip.Writer`, whatever you point it at.
+
+A few things worth knowing:
+
+* Apply the option after anything that replaces the transport, it hooks whatever transport the
+  client has at the time it runs.
+* Packets are held back until the TLS secrets of their connection are in the file, because
+  Wireshark ignores secrets that show up after the ServerHello it needs them for. The delay lasts
+  until the handshake finishes, non-TLS connections are never held back.
+* Call `Close` once your traffic is done, anything captured after that is dropped. As a safety net
+  the capture also closes itself when the client that owns it gets garbage collected, which is
+  best effort: finalizers do not run at process exit, and a transport still holding idle
+  connections keeps itself alive. Set `DisableAutoClose` if you do not want that.
+* Clients that are not an `*http.Client` (an `*oohttp.Client` for example) go through
+  `opt.HookTransport(client)` instead of the option list.
+* The frames are synthesized around the byte stream (fake ethernet, real IPs and ports, sequence
+  numbers that reassemble), so this is a capture of your client its traffic, not of the wire.
+
+The test client helpers pick it up from the environment as well, `USE_PCAPNG=true` with an optional
+`PCAPNG_FILE=capture.pcapng`.
 
 ### NOTE for HLS streams
 If the .ts file is broken, run it through FFmpeg in order to fix it real quick: `ffmpeg -i file.ts -c copy file_fixed.ts`

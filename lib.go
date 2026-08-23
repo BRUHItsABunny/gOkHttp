@@ -37,6 +37,15 @@ func NewTestHTTPClient(baseOpts []gokhttp_client.Option, options ...gokhttp_clie
 		}
 		baseOpts = append(baseOpts, opt)
 	}
+	// The capture is streamed straight into the file, so a test that never closes it still ends up
+	// with a pcapng Wireshark can open.
+	if os.Getenv("USE_PCAPNG") == "true" {
+		opt, err := gokhttp_client.NewPCAPNGOptionToFile(os.Getenv("PCAPNG_FILE"))
+		if err != nil {
+			return nil, fmt.Errorf("gokhttp_client.NewPCAPNGOptionToFile: %w", err)
+		}
+		baseOpts = append(baseOpts, opt)
+	}
 
 	baseOpts = append(baseOpts, options...)
 
@@ -67,6 +76,15 @@ func TestHTTPClient(options ...gokhttp_client.Option) (*http.Client, error) {
 		opt, err := gokhttp_client.NewTLSKeyLoggingOptionToFile(os.Getenv("WIRESHARK_LOGFILE"))
 		if err != nil {
 			return nil, fmt.Errorf("gokhttp_client.NewTLSKeyLoggingOptionToFile: %w", err)
+		}
+		opts = append(opts, opt)
+	}
+	// The capture is streamed straight into the file, so a test that never closes it still ends up
+	// with a pcapng Wireshark can open.
+	if os.Getenv("USE_PCAPNG") == "true" {
+		opt, err := gokhttp_client.NewPCAPNGOptionToFile(os.Getenv("PCAPNG_FILE"))
+		if err != nil {
+			return nil, fmt.Errorf("gokhttp_client.NewPCAPNGOptionToFile: %w", err)
 		}
 		opts = append(opts, opt)
 	}
