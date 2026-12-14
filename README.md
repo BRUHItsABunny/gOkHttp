@@ -92,6 +92,39 @@ A few things worth knowing:
 The test client helpers pick it up from the environment as well, `USE_PCAPNG=true` with an optional
 `PCAPNG_FILE=capture.pcapng`.
 
+### Testing against captured traffic
+
+The `traffictest` package (`gokhttp_traffictest`) checks that the requests your code builds match traffic captured from the real client, without any network.
+
+A capture is one JSON file per exchange, holding the request and its response. Make one from a HAR export:
+
+```sh
+go run github.com/BRUHItsABunny/gOkHttp/traffictest/har2fixture@latest -har session.har -match data/foo       # list entries
+go run github.com/BRUHItsABunny/gOkHttp/traffictest/har2fixture@latest -har session.har -entry 14 -name Foo   # write api/testdata/traffic/Foo.json
+```
+
+Replace credentials in the file with fake values before committing it.
+
+```go
+func TestFooTraffic(t *testing.T) {
+	exchange := gokhttp_traffictest.Load(t, "testdata/traffic/Foo.json")
+
+	req, err := FooRequest(context.Background(), "test-key", "123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchange.CompareRequest(t, req) // fails once per difference, and names it
+
+	result, err := FooResult(exchange.HTTPResponse(t, req)) // the captured response
+	// ...
+}
+```
+
+- Method, host, path, query, headers and body are compared. JSON and form bodies are compared by content, other bodies byte for byte.
+- Values that differ on every call are listed in the capture as `"volatile": ["header:x-request-id", "query:ts", "json:device.time"]`. They must be present, but their value is not compared.
+- `gokhttp_traffictest.Replay(t, exchanges...)` returns an `*http.Client` that answers each request with the next captured response, for testing code that sits on top of the requests.
+- How requests are compared is decided by a `Comparer`. `StandardComparer` is the default. gOkHttp-ja3spoof ships one that also checks header order and HTTP/2 pseudo-header order.
+
 ### NOTE for HLS streams
 If the .ts file is broken, run it through FFmpeg in order to fix it real quick: `ffmpeg -i file.ts -c copy file_fixed.ts`
 
